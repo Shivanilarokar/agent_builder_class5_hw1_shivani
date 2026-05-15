@@ -218,15 +218,21 @@ inconsistent final answer.
 
 ### 2. What did you change from the workbook defaults, and why?
 
-For this corrected writeup, I reran the notebook exactly in the grouped form
-the workbook uses: 6 experiments total, not 8, with experiment 4 kept as
-one experiment containing 3 temperature reruns. The repo state already
-included the workbook changes, `compare`, `random_number`, the added
-`crew_capacity` field, the `gpt-3.5-turbo` swap, and the `print(messages)`
-loop variant, so I kept those and measured them as they were. I did not add
-retries or cleanup logic because I wanted the traces to show the real
-behavior, including the wrong Falcon Heavy lookup and the over-answer on
-crew capacity. That made the findings more honest and more useful.
+  For the workbook rerun, I kept the manual ReAct agent structure the same and evaluated
+  the notebook in its intended grouped format: 6 experiments total, with experiment 4
+  containing 3 temperature reruns of the same comparison question. The main additions
+  were two new tools: compare(a, b, label), described as a compact formatter for two
+  values the agent has already looked up, and random_number(), described as an unrelated
+  random integer tool that the agent should never need for SpaceX analysis. I also kept
+  the added crew_capacity field in vehicle_specs.json, the gpt-3.5-turbo model swap for
+  the multi-tool check, and the print(messages) loop variant so I could inspect message
+  growth inside the ReAct trace. 
+  I wanted the runs to reflect the agent's real behavior as-is, including useful
+  successes like correct tool routing and useful failures like the Falcon 9/Falcon Heavy
+  mix-up and the over-answer on crew capacity. The reason for keeping those changes
+  visible was to measure not just whether the agent can use new tools and fields, but
+  also how reliably it chooses tools, stops at the right time, and stays grounded in its
+  final answer.
 
 ### 3. What is one thing you would do differently next time?
 
