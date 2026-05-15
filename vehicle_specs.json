@@ -9,6 +9,7 @@
     "stages": 2,
     "reusable": false,
     "active": false,
+    "crew_capacity": 0,
     "manufacturer": "SpaceX",
     "notes": "First privately-developed liquid rocket to reach orbit. Retired in 2009."
   },
@@ -22,6 +23,7 @@
     "stages": 2,
     "reusable": true,
     "active": true,
+    "crew_capacity": 4,
     "manufacturer": "SpaceX",
     "notes": "Workhorse rocket. First stage is reusable - lands on a droneship or back at the launch site."
   },
@@ -35,6 +37,7 @@
     "stages": 2,
     "reusable": true,
     "active": true,
+    "crew_capacity": 0,
     "manufacturer": "SpaceX",
     "notes": "Heavy-lift variant with three Falcon 9 cores strapped together. All three boosters are reusable."
   },
@@ -48,6 +51,7 @@
     "stages": 2,
     "reusable": true,
     "active": true,
+    "crew_capacity": 100,
     "manufacturer": "SpaceX",
     "notes": "Fully reusable super-heavy rocket. Designed for Mars and beyond. Currently in test campaign."
   }

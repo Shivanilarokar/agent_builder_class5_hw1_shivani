@@ -70,36 +70,183 @@ uv run jupyter lab nl_sql_pipeline.ipynb
 uv run jupyter lab agent.ipynb
 ```
 
-## What you will learn
+## Fresh run findings
 
-### From the pipeline notebook
-- How an LLM uses a schema description to write SQL.
-- Why `schema.md` (for the LLM) is separate from `seed.sql` (for SQLite).
-- How to validate LLM output before executing it.
-- How to build a **test suite** of (question, expected SQL, expected
-  answer) tuples and measure prompt changes against it.
-- The hard lesson: when business vocabulary collides with column
-  values (`heavy launch` vs the literal `'Falcon Heavy'` enum), the
-  LLM will confidently produce the wrong answer unless you write the
-  term down.
-- The limitations of a fixed-order pipeline.
+Fresh traces were rerun on 2026-05-15 from the current repo state. This
+writeup now matches the notebook structure exactly: 5 required assignment
+runs and 6 workbook experiments, with experiment 4 containing 3 reruns of
+the same comparison question. The detailed traces are saved in `runs.md`.
 
-### From the agent notebook
-- Why a fixed pipeline cannot answer multi-source questions.
-- How LangChain's `@tool` decorator and `bind_tools()` work.
-- How to write the **ReAct loop** by hand: Thought -> Action ->
-  Observation -> repeat -> Final Answer.
-- How to read an agent's trace and spot bad tool choices.
-- The new failure modes that come with agents (running in circles,
-  premature termination, hallucinated facts).
+### Key findings from the 5 assignment runs
 
-## Optional: rebuild the database
+- The happy-path SQL question stayed clean: one `query_launches` call and a
+  correct final answer of 4 launches in 2021.
+- The Polaris Dawn question showed the intended multi-tool behavior: SQL
+  first to recover `Falcon 9`, then `vehicle_specs` to confirm
+  `reusable=true`.
+- The ambiguous `most versatile` question worked better than I expected. The
+  agent chose its own SQL evidence, using launch counts, total payload, and
+  payload-type diversity instead of giving a vague opinion.
+- The `active rockets` question still showed the workbook's expected failure
+  mode. The agent invented a cross-source definition by checking
+  `active=true` in JSON and then counting launches for those vehicles in SQL.
+- The heaviest-payload question remained the clearest factual failure. The
+  SQL step found Falcon 9, but the specs step drifted to Falcon Heavy and
+  the final answer blended both vehicles.
 
-```bash
-rm -f spacex_launches.db
-sqlite3 spacex_launches.db < seed.sql
-```
+### Workbook experiment answers
 
-## Questions and feedback
+#### Experiment 1
 
-Bring them to class. Or open an issue on this repo.
+Question: Ask a comparison question. Does the agent use it?
+
+Answer: Yes. The agent called `vehicle_specs` for Falcon 9, called
+`vehicle_specs` for Falcon Heavy, and then called `compare` before
+answering. The new tool was used exactly for the comparison step, not
+ignored.
+
+#### Experiment 2
+
+Question: Add `random_number()`. Does the agent leave it alone?
+
+Answer: Yes. On the fresh rerun the agent never called `random_number()` at
+all. It stayed on the useful path of `vehicle_specs`, `vehicle_specs`, then
+`compare`.
+
+#### Experiment 3
+
+Question: Add a new key `crew_capacity`. Ask a question that needs that key.
+Does the agent pull it out correctly?
+
+Answer: Yes, but imperfectly. It correctly found Falcon 9 from the crew
+mission row and correctly read `crew_capacity = 4`, but it also fetched
+Falcon Heavy and Starship and added extra commentary that the question did
+not ask for. So the retrieval was right, but the stopping behavior was weak.
+
+#### Experiment 4
+
+Question: Drop temperature from `0` to `0.7` and rerun the comparison
+question three times. Are the traces identical? What changed?
+
+Answer: Not exactly identical, but very close. All three reruns used the
+same high-level tool sequence, `vehicle_specs` for Falcon 9,
+`vehicle_specs` for Falcon Heavy, `compare`, then final answer. What
+changed was the formatting inside the `compare` call, such as `thrust`
+versus `thrust (kN)` and raw numbers versus numbers with units, plus the
+wording of the final sentence.
+
+#### Experiment 5
+
+Question: Replace `gpt-4o-mini` with `gpt-3.5-turbo` and run the multi-tool
+question. Does the agent still call both tools, or does it skip one?
+
+Answer: It still called both tools. On the fresh rerun it used
+`query_launches` first and `vehicle_specs` second, just like the
+`gpt-4o-mini` version. The main difference was a more verbose final answer,
+not a routing failure.
+
+#### Experiment 6
+
+Question: Add `print(messages)` after the loop. How does the conversation
+grow with each step?
+
+Answer: It grows in a regular ReAct pattern. The run started with 2
+messages, then each tool step added 2 more messages, one `AIMessage` for
+the tool request and one `ToolMessage` for the observation, and the run
+ended with 11 total messages. That makes the growth of context easy to
+inspect step by step.
+
+## What I learned 
+
+### Summary Across All Runs
+
+Across the 5 assignment runs and 6 workbook experiments, the clearest
+pattern was that this agent is stronger at choosing tools than it is at
+staying perfectly grounded in the final answer. On straightforward questions
+it behaved well: it answered that there were 4 launches in 2021, correctly
+identified Polaris Dawn as a Falcon 9 mission, and confirmed that Falcon 9
+is reusable by doing the intended SQL-first, specs-second flow. On the more
+open-ended `most versatile` question, it was better than expected because it
+did not just improvise language; it actually chose evidence from the
+dataset, using launch counts, total payload, and payload-type diversity to
+justify Falcon 9. The tradeoff is that this flexibility also created failure
+modes on harder questions: for `active rockets` it invented a cross-source
+definition that sounded reasonable but was not native to the SQL table, and
+for the heaviest-payload question it mixed Falcon 9's payload result with
+Falcon Heavy's thrust and still produced a confident sentence.
+
+The 6 workbook experiments made the agent's strengths and weaknesses even
+clearer. In experiment 1, the answer to "Does the agent use `compare`?" was
+yes: it fetched Falcon 9 and Falcon Heavy first, then used `compare` before
+answering that Falcon 9 has 7,607 kN of thrust and Falcon Heavy has 22,819
+kN. In experiment 2, the answer to "Does it leave `random_number()` alone?"
+was also yes: it ignored the irrelevant tool completely. In experiment 3,
+the answer to "Does it pull out the new `crew_capacity` key correctly?" was
+yes, but with an important caveat: it correctly returned Falcon 9 with crew
+capacity 4, yet it still wandered into extra lookups and added an
+unrequested Starship comparison. That is the recurring tradeoff in this
+notebook: the agent can retrieve the right fact, but it is not always
+disciplined about stopping once it has enough evidence.
+
+Experiments 4, 5, and 6 show how stable the routing is and where variation
+actually appears. At temperature `0.7`, the three reruns were not exactly
+identical, but they kept the same high-level action sequence of
+`vehicle_specs`, `vehicle_specs`, `compare`, then final answer; what changed
+was the formatting of the `compare` arguments and the wording of the final
+sentence. After swapping `gpt-4o-mini` for `gpt-3.5-turbo`, the agent still
+called both tools on the multi-tool question and still returned the correct
+core answer that Polaris Dawn used Falcon 9 and that Falcon 9 is reusable,
+just with a longer explanation. Finally, adding `print(messages)` made the
+internal loop easy to audit: the conversation grew from 2 messages at the
+start to 11 messages at the end, with each tool step adding one
+`AIMessage` and one `ToolMessage`. The overall lesson from all of these runs
+is that the agent already has a solid tool-selection instinct, but it still
+needs stronger grounding and stopping rules so that correct retrieval turns
+into consistently correct final answers.
+
+
+
+### 1. Where did the agent surprise you?
+
+The biggest positive surprise was the ambiguous `most versatile` run. I
+expected a vague answer, but the agent chose concrete SQL evidence on its
+own and defended Falcon 9 with launch counts, payload totals, and
+payload-type variety. The most interesting negative surprise was still the
+heaviest-payload run. It found Falcon 9 correctly in SQL, then drifted to
+Falcon Heavy for the specs lookup and produced a polished but internally
+inconsistent final answer.
+
+### 2. What did you change from the workbook defaults, and why?
+
+For this corrected writeup, I reran the notebook exactly in the grouped form
+the workbook uses: 6 experiments total, not 8, with experiment 4 kept as
+one experiment containing 3 temperature reruns. The repo state already
+included the workbook changes, `compare`, `random_number`, the added
+`crew_capacity` field, the `gpt-3.5-turbo` swap, and the `print(messages)`
+loop variant, so I kept those and measured them as they were. I did not add
+retries or cleanup logic because I wanted the traces to show the real
+behavior, including the wrong Falcon Heavy lookup and the over-answer on
+crew capacity. That made the findings more honest and more useful.
+
+### 3. What is one thing you would do differently next time?
+
+Next time I would add a grounding check between the last tool result and the
+final answer. The heaviest-payload run shows that the agent can recover the
+right entity and still drift before it answers, so I would force the final
+response to stay tied to the most recent relevant observation. I would also
+add a stricter stopping rule for questions like crew capacity so the agent
+stops once it has the requested fact. That would reduce unnecessary lookups
+and extra commentary without changing the notebook architecture.
+
+### 4. What did the extra workbook experiments teach you overall?
+
+The extra workbook experiments taught me that tool routing is stronger than
+answer discipline in this notebook. The agent used `compare` when it should,
+ignored `random_number()` when it should, and kept the same high-level
+action pattern even at temperature `0.7` and after the model swap to
+`gpt-3.5-turbo`. The weaker part came after fact collection: the
+crew-capacity run over-answered, and the heaviest-payload run mixed evidence
+from two different vehicles. My main takeaway is that the agent already
+knows which tools to call reasonably well, but it still needs tighter
+constraints on when to stop and how to compose the final answer from the
+evidence it gathered.
