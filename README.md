@@ -70,13 +70,6 @@ uv run jupyter lab nl_sql_pipeline.ipynb
 uv run jupyter lab agent.ipynb
 ```
 
-## Fresh run findings
-
-Fresh traces were rerun on 2026-05-15 from the current repo state. This
-writeup now matches the notebook structure exactly: 5 required assignment
-runs and 6 workbook experiments, with experiment 4 containing 3 reruns of
-the same comparison question. The detailed traces are saved in `runs.md`.
-
 ### Key findings from the 5 assignment runs
 
 - The happy-path SQL question stayed clean: one `query_launches` call and a
